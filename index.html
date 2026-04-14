@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Birthday Fireworks - The Big Bang</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; }
+        #hiddenCanvas { display: none; }
+    </style>
+</head>
+<body>
+    <canvas id="hiddenCanvas" width="1000" height="400"></canvas>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.toneMapping = THREE.ReinhardToneMapping;
+        renderer.toneMappingExposure = 2.0;
+        document.body.appendChild(renderer.domElement);
+
+        camera.position.z = 150;
+
+        // --- PRE-CALCULATE TEXT ---
+        const textToForm = "Happy Birthday";
+        const cvs = document.getElementById('hiddenCanvas');
+        const ctx = cvs.getContext('2d');
+        ctx.fillStyle = "white";
+        ctx.font = "italic bold 100px 'Times New Roman', serif";
+        ctx.textAlign = "center";
+        ctx.fillText(textToForm, 500, 200);
+        
+        const imgData = ctx.getImageData(0, 0, 1000, 400).data;
+        const targetPoints = [];
+        for (let y = 0; y < 400; y += 5) { // Sample every 5th pixel for density
+            for (let x = 0; x < 1000; x += 5) {
+                if (imgData[((y * 1000) + x) * 4 + 3] > 128) {
+                    targetPoints.push(new THREE.Vector3((x - 500) * 0.25, (200 - y) * 0.25, 0));
+                }
+            }
+        }
+
+        // --- PARTICLE SYSTEM ---
+        const geometry = new THREE.BufferGeometry();
+        const positions = new Float32Array(targetPoints.length * 3);
+        const colors = new Float32Array(targetPoints.length * 3);
+        const vels = [];
+
+        for (let i = 0; i < targetPoints.length; i++) {
+            positions[i * 3] = 0;
+            positions[i * 3 + 1] = -120; // Start off-screen bottom
+            positions[i * 3 + 2] = 0;
+
+            // Randomized explosion velocity
+            vels.push(new THREE.Vector3(
+                (Math.random() - 0.5) * 12,
+                (Math.random() - 0.5) * 12,
+                (Math.random() - 0.5) * 10
+            ));
+
+            // Deep Blue
+            colors[i * 3] = 0.0;     
+            colors[i * 3 + 1] = 0.4; 
+            colors[i * 3 + 2] = 1.0; 
+        }
+
+        geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+        const material = new THREE.PointsMaterial({
+            size: 1.2,
+            vertexColors: true,
+            blending: THREE.AdditiveBlending,
+            transparent: true,
+            opacity: 1.0
+        });
+
+        const points = new THREE.Points(geometry, material);
+        scene.add(points);
+
+        // --- ANIMATION STATE MACHINE ---
+        let state = "LAUNCH"; 
+        let burstTime = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const posAttr = geometry.attributes.position;
+            const now = Date.now();
+
+            for (let i = 0; i < targetPoints.length; i++) {
+                let x = posAttr.getX(i);
+                let y = posAttr.getY(i);
+                let z = posAttr.getZ(i);
+
+                if (state === "LAUNCH") {
+                    // Bundle all particles into a "Rocket"
+                    // Add slight jitter for realism
+                    posAttr.setXYZ(i, (Math.random()-0.5)*0.3, y + 1.2, 0);
+                    
+                    // Once the "rocket" hits 30 units high, BOOM
+                    if (y > 30) {
+                        state = "EXPLODE";
+                        burstTime = now;
+                    }
+                } 
+                else if (state === "EXPLODE") {
+                    // Move based on explosion velocity
+                    x += vels[i].x;
+                    y += vels[i].y;
+                    z += vels[i].z;
+                    
+                    // Apply air friction
+                    vels[i].multiplyScalar(0.96);
+                    posAttr.setXYZ(i, x, y, z);
+                    
+                    // After 1.5 seconds of exploding, start forming letters
+                    if (now - burstTime > 1500) {
+                        state = "FORM";
+                    }
+                } 
+                else if (state === "FORM") {
+                    const target = targetPoints[i];
+                    // Smoothly pull particles to their "Happy Birthday" slots
+                    x += (target.x - x) * 0.06;
+                    y += (target.y - y) * 0.06;
+                    z += (target.z - z) * 0.06;
+                    posAttr.setXYZ(i, x, y, z);
+                }
+            }
+
+            posAttr.needsUpdate = true;
+            renderer.render(scene, camera);
+        }
+
+        animate();
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
